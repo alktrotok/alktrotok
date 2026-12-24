@@ -1,0 +1,6 @@
+{
+  "name": "سُلفة كليك - Solfah Click",
+  "description": "منصة طلب سلفة فورية وتقسيط أجهزة عبر تابي، تمارا، إمكان، ميس بيل أو مهلة لآخر الشهر مع تحويل فوري للواتساب",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
