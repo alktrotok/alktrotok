@@ -1,8 +1,10 @@
 import React from 'react';
-import { Sparkles, Shield, Heart } from 'lucide-react';
+import { Sparkles, Shield, MessageCircle } from 'lucide-react';
 import { TabbyLogo, TamaraLogo, EmkanLogo, MisPayLogo } from './BrandLogos.tsx';
 
-export const Footer: React.FC<{ onOpenAdmin: () => void }> = ({ onOpenAdmin }) => {
+export const Footer: React.FC = () => {
+  const directWhatsAppUrl = `https://wa.me/966554199305?text=${encodeURIComponent('طلب من الموقع\nالمصدر: alktrotok.com\nالخدمة: استفسار عام\nالمبلغ: 0 ريال')}`;
+
   return (
     <footer className="bg-slate-950 border-t border-slate-900 py-12 text-slate-400 text-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -17,7 +19,7 @@ export const Footer: React.FC<{ onOpenAdmin: () => void }> = ({ onOpenAdmin }) =
             </div>
             <div>
               <span className="text-base font-black text-white">سُلفة كليك</span>
-              <p className="text-[11px] text-slate-500">حلول السلفة الفورية والتقسيط المرن بالمملكة</p>
+              <p className="text-[11px] text-slate-500">حلول السلفة الفورية والتقسيط الميسر بالمملكة</p>
             </div>
           </div>
 
@@ -31,24 +33,21 @@ export const Footer: React.FC<{ onOpenAdmin: () => void }> = ({ onOpenAdmin }) =
 
           {/* Quick links */}
           <div className="flex items-center gap-5 text-slate-400">
+            <a href="#quick-order" className="text-emerald-400 hover:text-emerald-300 font-bold transition-colors">الطلب السريع</a>
             <a href="#gateways" className="hover:text-white transition-colors">سلفة التقسيط</a>
-            <a href="#salary-delay" className="hover:text-white transition-colors">مهلة الراتب</a>
+            <a href="#salary-delay" className="hover:text-white transition-colors">مهلة للراتب</a>
             <a href="#devices" className="hover:text-white transition-colors">تقسيط الأجهزة</a>
+            <a href="#calculator" className="hover:text-white transition-colors">الحاسبة</a>
             <a
-              href="https://api.whatsapp.com/send?phone=966554199305"
+              href={directWhatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1.5"
             >
-              <span>واتساب الأعمال:</span>
+              <MessageCircle className="w-3.5 h-3.5 fill-emerald-400" />
+              <span>واتساب توكيد:</span>
               <span className="font-mono dir-ltr">0554199305</span>
             </a>
-            <button
-              onClick={onOpenAdmin}
-              className="text-slate-400 hover:text-white font-semibold cursor-pointer"
-            >
-              جوال الإدارة
-            </button>
           </div>
 
         </div>
@@ -61,7 +60,7 @@ export const Footer: React.FC<{ onOpenAdmin: () => void }> = ({ onOpenAdmin }) =
           </div>
 
           <div className="flex items-center gap-1">
-            <span>سُلفة كليك © {new Date().getFullYear()} — جميع الحقوق محفوظة</span>
+            <span>سُلفة كليك © {new Date().getFullYear()} — alktrotok.com</span>
           </div>
         </div>
 

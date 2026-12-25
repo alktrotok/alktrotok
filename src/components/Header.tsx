@@ -1,17 +1,13 @@
 import React from 'react';
-import { Smartphone, Sparkles, MessageCircle } from 'lucide-react';
+import { Sparkles, MessageCircle } from 'lucide-react';
 
 interface HeaderProps {
   onOpenRequestModal: () => void;
-  onOpenAdminPanel: () => void;
-  pendingOrdersCount: number;
 }
 
-export const Header: React.FC<HeaderProps> = ({
-  onOpenRequestModal,
-  onOpenAdminPanel,
-  pendingOrdersCount
-}) => {
+export const Header: React.FC<HeaderProps> = ({ onOpenRequestModal }) => {
+  const defaultWhatsAppUrl = `https://wa.me/966554199305?text=${encodeURIComponent('طلب من الموقع\nالمصدر: alktrotok.com\nالخدمة: استفسار عام\nالمبلغ: 0 ريال')}`;
+
   return (
     <header className="sticky top-0 z-40 w-full bg-slate-950/80 backdrop-blur-xl border-b border-slate-800/80 transition-all">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -38,6 +34,12 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Zone 2: Concise single-line navigation links */}
           <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-300">
             <a
+              href="#quick-order"
+              className="text-emerald-400 font-bold hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 py-1"
+            >
+              الطلب السريع
+            </a>
+            <a
               href="#gateways"
               className="hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0 py-1"
             >
@@ -47,7 +49,7 @@ export const Header: React.FC<HeaderProps> = ({
               href="#salary-delay"
               className="hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0 py-1"
             >
-              مهلة لآخر الشهر
+              مهلة للراتب
             </a>
             <a
               href="#devices"
@@ -69,35 +71,19 @@ export const Header: React.FC<HeaderProps> = ({
             </a>
           </nav>
 
-          {/* Zone 3: Primary Action & Admin Dashboard Access */}
+          {/* Zone 3: Primary Action & Direct WhatsApp Link (Admin button hidden) */}
           <div className="flex items-center gap-2.5 shrink-0">
-            {/* WhatsApp Business Quick Link */}
+            {/* WhatsApp Business Link */}
             <a
-              href="https://api.whatsapp.com/send?phone=966554199305&text=%D8%A7%D9%84%D8%B3%D9%84%D8%A7%D9%85%20%D8%B9%D9%84%D9%8A%D9%83%D9%85%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%A7%D8%B1%20%D8%B9%D9%86%20%D8%B7%D9%84%D8%A8%20%D8%B3%D9%84%D9%81%D8%A9"
+              href={defaultWhatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="hidden sm:flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-xl transition-colors whitespace-nowrap"
-              title="واتساب أعمال المتجر"
+              title="واتساب توكيد 0554199305"
             >
               <MessageCircle className="w-3.5 h-3.5 fill-emerald-400" />
               <span className="font-mono dir-ltr">0554199305</span>
             </a>
-
-            {/* Admin receiving phone panel trigger */}
-            <button
-              onClick={onOpenAdminPanel}
-              title="لوحة استقبال الطلبات على الجوال"
-              className="relative flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-300 bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Smartphone className="w-4 h-4 text-emerald-400" />
-              <span className="hidden md:inline">جوال الإدارة</span>
-              <span className="md:hidden">الطلبات</span>
-              {pendingOrdersCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 text-[11px] font-bold text-slate-950 bg-emerald-400 rounded-full tabular-nums">
-                  {pendingOrdersCount}
-                </span>
-              )}
-            </button>
 
             {/* Primary Action Button */}
             <button
@@ -105,7 +91,7 @@ export const Header: React.FC<HeaderProps> = ({
               className="flex items-center gap-2 px-4 sm:px-5 py-2.5 text-xs font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 rounded-xl shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/30 transition-all duration-200 whitespace-nowrap cursor-pointer active:scale-95"
             >
               <MessageCircle className="w-4 h-4 fill-slate-950" />
-              <span>اطلب سلفة</span>
+              <span>اطلب سلفة الآن</span>
             </button>
           </div>
 

@@ -90,13 +90,13 @@ export const FAQSection: React.FC<{ onContactClick: () => void }> = ({ onContact
 
           <div className="flex flex-wrap items-center gap-3">
             <a
-              href="https://api.whatsapp.com/send?phone=966554199305&text=%D8%A7%D9%84%D8%B3%D9%84%D8%A7%D9%85%20%D8%B9%D9%84%D9%8A%D9%83%D9%85%D8%8C%20%D8%B9%D9%86%D8%AF%D9%8A%20%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%A7%D8%B1%20%D8%B9%D9%86%20%D8%AE%D8%AF%D9%85%D8%A7%D8%AA%20%D8%A7%D9%84%D8%B3%D9%84%D9%81%D8%A9"
+              href={`https://wa.me/966554199305?text=${encodeURIComponent('طلب من الموقع\nالمصدر: alktrotok.com\nالخدمة: استفسار عام\nالمبلغ: 0 ريال')}`}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 transition-colors cursor-pointer whitespace-nowrap active:scale-95"
             >
               <MessageCircle className="w-4 h-4 fill-slate-950" />
-              <span>واتساب الأعمال (0554199305)</span>
+              <span>واتساب توكيد (0554199305)</span>
             </a>
 
             <button
