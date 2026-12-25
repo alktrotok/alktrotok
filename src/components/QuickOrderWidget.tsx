@@ -1,6 +1,26 @@
 import React, { useState, useEffect } from 'react';
-import { MessageCircle, Copy, Check, Sparkles, Smartphone, ArrowLeft, X, AlertCircle } from 'lucide-react';
+import { Check, Sparkles, Smartphone, ArrowLeft, X, AlertCircle } from 'lucide-react';
 import { TawkeedService, formatTawkeedMessage, getTawkeedWhatsAppUrl, parseArabicNumber } from '../utils/whatsapp.ts';
+let sessionId = crypto.randomUUID();
+try {
+ const day=new Date(Date.now()+10800000).toISOString().slice(0,10);
+ const key='slf-session-'+day;
+ sessionId=sessionStorage.getItem(key)||sessionId;
+ sessionStorage.setItem(key,sessionId);
+} catch {}
+const tracked=new Set<string>();
+function recordStep(event:string){
+ if(tracked.has(event))return;
+ tracked.add(event);
+ fetch('/api/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:sessionId,event}),keepalive:true}).then(r=>{if(!r.ok)tracked.delete(event)}).catch(()=>tracked.delete(event));
+}
+recordStep('visit');
+document.addEventListener('click',e=>{
+ if(!(e.target instanceof Element))return;
+ if(e.target.closest('a[href*="wa.me/"],a[href*="api.whatsapp.com/"]'))recordStep('whatsapp');
+ if(e.target.closest('#salary-delay button,#calculator button,#calculator input,#gateways button'))recordStep('start');
+},true);
+
 
 interface QuickOrderWidgetProps {
   initialService?: TawkeedService;
@@ -27,7 +47,6 @@ export const QuickOrderWidget: React.FC<QuickOrderWidgetProps> = ({
   const [isCustomAmount, setIsCustomAmount] = useState<boolean>(false);
   const [firstName, setFirstName] = useState<string>('');
   const [deviceName, setDeviceName] = useState<string>(initialDeviceName);
-  const [copied, setCopied] = useState<boolean>(false);
   const [amountError, setAmountError] = useState<string>('');
 
   const PRESET_AMOUNTS = [300, 500, 1000, 1500, 2000, 2500, 3000];
@@ -103,28 +122,57 @@ export const QuickOrderWidget: React.FC<QuickOrderWidgetProps> = ({
     deviceName: service === 'تقسيط أجهزة' && deviceName.trim() ? deviceName.trim() : undefined
   };
 
-  const currentMessage = formatTawkeedMessage(currentParams);
   const whatsappUrl = getTawkeedWhatsAppUrl(currentParams);
-
-  const handleCopyMessage = () => {
-    navigator.clipboard.writeText(currentMessage);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2200);
+  const [mobile,setMobile]=useState('');
+  const [consent,setConsent]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState('');
+  const [receipt,setReceipt]=useState<{ref:string,url:string,label:string}|null>(null);
+  const lock=React.useRef(false);
+  const trap=React.useRef<HTMLInputElement>(null);
+  const retry=React.useRef({key:'',id:''});
+  useEffect(()=>{if(isOpen&&variant==='modal')recordStep('start')},[isOpen,variant]);
+  const confirmOrder=async()=>{
+   if(lock.current)return;
+   recordStep('start');
+   const name=firstName.trim(),phone=mobile.replace(/[٠-٩]/g,x=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(x))).replace(/[\s-]/g,'').replace(/^(?:\+?966|00966)5/,'05');
+   if(!/^\p{L}[\p{L}\p{M} ]{1,39}$/u.test(name))return setNotice('اكتب اسمك الأول بحرفين على الأقل');
+   if(!/^05[0-9]{8}$/.test(phone))return setNotice('اكتب رقم جوال سعودي يبدأ بـ 05 من 10 أرقام');
+   if(!consent)return setNotice('نحتاج موافقتك لحفظ الطلب والتواصل معك');
+   if(!Number.isInteger(amount)||amountError||(service==='تقسيط أجهزة'?!deviceName:amount<300||amount>3000))return setNotice('راجع المبلغ أو اختر الجهاز من قائمة الأجهزة');
+   const body={sid:sessionId,name,phone,consent,service,amount,device:service==='تقسيط أجهزة'?deviceName:'',website:trap.current?.value||''};
+   const key=JSON.stringify(body);
+   if(retry.current.key!==key)retry.current={key,id:crypto.randomUUID()};
+   lock.current=true;setBusy(true);setNotice('');
+   const abort=new AbortController();const timeout=setTimeout(()=>abort.abort(),15000);
+   try{
+    const response=await fetch('/api/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,request_id:retry.current.id}),signal:abort.signal});
+    if(!response.ok)throw Error();
+    const {ref}=await response.json();if(!/^SLF-[A-F0-9]{14}$/.test(ref))throw Error();
+    setReceipt({ref,url:whatsappUrl+encodeURIComponent('\nالمرجع: '+ref),label:(body.device||service)+' · '+amount+' ريال'});
+    setFirstName('');setMobile('');setConsent(false);retry.current={key:'',id:''};
+   }catch{setNotice('ما قدرنا نؤكد حفظ الطلب. أعد المحاولة بنفس البيانات أو تواصل معنا عبر واتساب.');}
+   finally{clearTimeout(timeout);lock.current=false;setBusy(false)}
   };
 
   if (variant === 'modal' && !isOpen) {
     return null;
   }
 
-  const content = (
-    <div className="w-full bg-slate-900/95 border border-slate-800 rounded-3xl p-5 sm:p-7 shadow-2xl backdrop-blur-xl text-right">
+  const content = receipt ? <section role="status" className="bg-slate-900 text-white rounded-3xl p-7 text-center space-y-5 border border-emerald-400">
+    <Check className="mx-auto text-emerald-400 size-12"/><h3 className="font-bold text-2xl">تم استلام طلبك بنجاح</h3><p>{receipt.label}</p>
+    <p>احتفظ برقم الطلب للمتابعة</p><strong dir="ltr" className="block text-emerald-300 text-xl">{receipt.ref}</strong>
+    <p>طلبك بانتظار المراجعة. ما تحتاج ترسل أي رسالة.</p>
+    <a className="block underline text-emerald-300" href={receipt.url} target="_blank" rel="noopener noreferrer">تواصل عبر واتساب (اختياري)</a>
+    <button type="button" className="rounded-xl px-5 py-3 bg-slate-700" onClick={()=>{setReceipt(null);if(variant==='modal')onClose?.()}}> {variant==='modal'?'إغلاق':'طلب جديد'} </button></section> : (
+    <div onInputCapture={()=>recordStep('start')} onClickCapture={()=>recordStep('start')} className="w-full bg-slate-900/95 border border-slate-800 rounded-3xl p-5 sm:p-7 shadow-2xl backdrop-blur-xl text-right">
       
       {/* Header */}
       <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-800/80">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-emerald-400 mb-1">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>طلب فوري ومباشر عبر واتساب توكيد</span>
+            <span>سجّل طلبك من الموقع</span>
           </div>
           <h3 className="text-lg sm:text-xl font-black text-white">
             {service === 'تقسيط أجهزة' && deviceName ? `طلب تقسيط: ${deviceName}` : 'طلب سلفة فورية ميسرة'}
@@ -133,7 +181,7 @@ export const QuickOrderWidget: React.FC<QuickOrderWidgetProps> = ({
 
         {variant === 'modal' && onClose && (
           <button
-            onClick={onClose}
+            disabled={busy} onClick={onClose}
             className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -141,7 +189,7 @@ export const QuickOrderWidget: React.FC<QuickOrderWidgetProps> = ({
         )}
       </div>
 
-      <div className="space-y-5">
+      <fieldset disabled={busy} className="space-y-5 min-w-0">
         
         {/* 1. Services Selection */}
         <div>
@@ -249,68 +297,20 @@ export const QuickOrderWidget: React.FC<QuickOrderWidgetProps> = ({
           </div>
         )}
 
-        {/* 3. Optional First Name */}
-        <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1.5">
-            3. الاسم الأول <span className="text-slate-500 font-normal">(اختياري فقط):</span>
-          </label>
-          <input
-            type="text"
-            placeholder="مثال: فهد (اختياري)"
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 text-right"
-          />
-        </div>
+        <label className="block text-sm text-slate-200">الاسم الأول
+          <input value={firstName} onChange={e=>setFirstName(e.target.value)} autoComplete="given-name" maxLength={40} placeholder="مثال: فهد" className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-base text-white" />
+        </label>
+        <label className="block text-sm text-slate-200">رقم الجوال للتواصل عبر واتساب
+          <input value={mobile} type="tel" autoComplete="tel" dir="ltr" onChange={e=>setMobile(e.target.value)} maxLength={20} placeholder="05XXXXXXXX" className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-base text-white text-right" />
+        </label>
+        <input hidden tabIndex={-1} ref={trap} autoComplete="off" name="website" />
+        <div className="rounded-xl bg-slate-800 p-3 text-white text-sm">{deviceName||service} · {amount} ريال</div>
+        <label className="flex items-start gap-3 text-sm text-slate-200 leading-6"><input type="checkbox" className="mt-1 size-5 shrink-0 accent-emerald-500" checked={consent} onChange={e=>setConsent(e.target.checked)}/>أوافق على حفظ بيانات طلبي لدى المتجر عبر Cloudflare والتواصل معي عبر واتساب لمتابعته.</label>
+        {notice&&<p role="alert" className="text-amber-300 text-sm">{notice}</p>}
+        <button type="button" disabled={busy} onClick={confirmOrder} className="w-full rounded-2xl bg-emerald-400 text-slate-950 py-4 font-bold cursor-pointer disabled:opacity-60">{busy?'جارٍ حفظ طلبك…':'تأكيد الطلب'}</button>
+        <p className="text-center text-xs text-slate-300">يُسجّل الطلب هنا دون فتح واتساب. يخضع الطلب للمراجعة.</p>
 
-        {/* 4. Live Message Preview & Copy */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-bold text-slate-300">
-              ملخص رسالة الطلب المرسلة للواتساب:
-            </span>
-            <button
-              type="button"
-              onClick={handleCopyMessage}
-              className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'تم نسخ الرسالة!' : 'نسخ نص الرسالة'}</span>
-            </button>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 font-mono whitespace-pre-line leading-relaxed select-all dir-rtl">
-            {currentMessage}
-          </div>
-        </div>
-
-        {/* 5. Instructions for WhatsApp Bot */}
-        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[12px] text-amber-200 leading-normal flex items-start gap-2.5">
-          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <div>
-            <strong className="block text-amber-300 mb-0.5">تعليمات هامة عند فتح الواتساب:</strong>
-            اضغط زر الإرسال في واتساب، ثم اختر <strong>«طلب من الموقع»</strong> أو اكتب الرقم <strong>4</strong> إذا ظهرت لك القائمة التفاعلية في المحادثة.
-          </div>
-        </div>
-
-        {/* 6. Complete Order via WhatsApp CTA */}
-        <div>
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full flex items-center justify-center gap-2.5 py-4 px-6 rounded-2xl text-sm font-black text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 shadow-xl shadow-emerald-500/25 transition-all text-center cursor-pointer active:scale-95 group"
-          >
-            <MessageCircle className="w-5 h-5 fill-slate-950" />
-            <span>إكمال الطلب عبر واتساب توكيد</span>
-            <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-          </a>
-          <p className="mt-2 text-center text-[11px] text-slate-500">
-            سيتم فتح محادثة واتساب الرسمية مباشرة برقم 0554199305 وتجهيز نص الطلب دون تسجيل بياناتك لدينا.
-          </p>
-        </div>
-
-      </div>
+      </fieldset>
 
     </div>
   );
