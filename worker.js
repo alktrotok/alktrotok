@@ -1,7 +1,9 @@
 const receiptHook="https://alktrotok.app.n8n.cloud/webhook/09f16055-2cfc-4102-b374-8182c7f596c1";
 const newTicket=()=>crypto.randomUUID()+crypto.randomUUID();
-async function dispatchReceipt(ticket){
- await fetch(receiptHook,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket}),signal:AbortSignal.timeout(12000)});
+async function dispatchReceipt(ticket,db){
+ let status='network';
+ try{const response=await fetch(receiptHook,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket}),signal:AbortSignal.timeout(5000)});status='http_'+response.status;}catch(e){status='network_'+e.name}
+ await db.prepare("UPDATE order_receipts SET provider_id=? WHERE token=? AND state='pending'").bind(status,ticket).run();
 }
 async function handleReceipt(req,db){
  if(req.method!=='POST'||req.headers.get('content-type')?.split(';')[0]!=='application/json'||Number(req.headers.get('content-length'))>1024)return reply(400);
@@ -21,7 +23,7 @@ async function handleReceipt(req,db){
 }
 async function recheck(db){
  const jobs=await db.prepare("SELECT r.ref FROM order_receipts r JOIN orders o ON o.ref=r.ref WHERE o.status='جديد' AND r.state IN ('pending','hold','checking') AND r.consent_utc>datetime('now','-12 hours') AND r.updated_utc<datetime('now','-45 minutes') ORDER BY r.updated_utc LIMIT 5").all();
- for(const row of jobs.results){const ticket=newTicket();const lock=await db.prepare("UPDATE order_receipts SET token=?,state='pending',updated_utc=CURRENT_TIMESTAMP WHERE ref=? AND state IN ('pending','hold','checking') AND updated_utc<datetime('now','-45 minutes')").bind(ticket,row.ref).run();if(lock.meta.changes)await dispatchReceipt(ticket).catch(()=>{});}
+ for(const row of jobs.results){const ticket=newTicket();const lock=await db.prepare("UPDATE order_receipts SET token=?,state='pending',updated_utc=CURRENT_TIMESTAMP WHERE ref=? AND state IN ('pending','hold','checking') AND updated_utc<datetime('now','-45 minutes')").bind(ticket,row.ref).run();if(lock.meta.changes)await dispatchReceipt(ticket,db).catch(()=>{});}
 }
 const agents=['ساره العبلان','زهرا'];
 const states=['جديد','جارٍ التواصل','بانتظار رد العميل','مكتمل','ملغي'];
@@ -99,7 +101,7 @@ export default {
    const queue=env.DB.prepare("INSERT INTO order_receipts(ref,token) SELECT ref,? FROM orders WHERE ref=? AND request_id=? AND NOT EXISTS (SELECT 1 FROM order_receipts r JOIN orders o ON o.ref=r.ref WHERE o.phone=? AND r.consent_utc>datetime('now','-10 minutes')) ON CONFLICT(ref) DO NOTHING RETURNING ref").bind(ticket,ref,id,phone);
    const result=await env.DB.batch([visit,insert,lookup,queue]);
    const saved=result[2].results[0]?.ref;
-   if(saved===ref&&result[3].results?.[0]?.ref===ref)ctx.waitUntil(dispatchReceipt(ticket));
+   if(saved===ref){const receipt=await env.DB.prepare('SELECT ref FROM order_receipts WHERE token=?').bind(ticket).first();if(receipt)await dispatchReceipt(ticket,env.DB).catch(()=>{});}
    return saved?reply(200,{ref:saved}):reply(409);
   }catch{return reply(503)}
  }
