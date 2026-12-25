@@ -2,7 +2,7 @@ const receiptHook="https://alktrotok.app.n8n.cloud/webhook/09f16055-2cfc-4102-b3
 const newTicket=()=>crypto.randomUUID()+crypto.randomUUID();
 async function dispatchReceipt(ticket,db){
  let status='network';
- try{const response=await fetch(receiptHook,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket}),signal:AbortSignal.timeout(5000)});status='http_'+response.status;}catch(e){status='network_'+e.name}
+ try{const response=await fetch(receiptHook,{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket})});status='http_'+response.status;}catch(e){status='network_'+e.name+' '+String(e.message).replace(/https?:[^ ]+/g,'service').slice(0,100)}
  await db.prepare("UPDATE order_receipts SET provider_id=? WHERE token=? AND state='pending'").bind(status,ticket).run();
 }
 async function handleReceipt(req,db){
@@ -101,7 +101,7 @@ export default {
    const queue=env.DB.prepare("INSERT INTO order_receipts(ref,token) SELECT ref,? FROM orders WHERE ref=? AND request_id=? AND NOT EXISTS (SELECT 1 FROM order_receipts r JOIN orders o ON o.ref=r.ref WHERE o.phone=? AND r.consent_utc>datetime('now','-10 minutes')) ON CONFLICT(ref) DO NOTHING RETURNING ref").bind(ticket,ref,id,phone);
    const result=await env.DB.batch([visit,insert,lookup,queue]);
    const saved=result[2].results[0]?.ref;
-   if(saved===ref){const receipt=await env.DB.prepare('SELECT ref FROM order_receipts WHERE token=?').bind(ticket).first();if(receipt)await dispatchReceipt(ticket,env.DB).catch(()=>{});}
+   if(saved===ref){const receipt=await env.DB.prepare('SELECT ref FROM order_receipts WHERE token=?').bind(ticket).first();if(receipt)ctx.waitUntil(dispatchReceipt(ticket,env.DB));}
    return saved?reply(200,{ref:saved}):reply(409);
   }catch{return reply(503)}
  }
