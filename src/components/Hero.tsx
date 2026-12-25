@@ -19,7 +19,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenRequest, onOpenCalculator }) =
         {/* Top Tagline & Value Marker */}
         <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400 mb-5">
           <span className="w-2 h-2 rounded-full bg-emerald-400" />
-          <span>السيولة المباشرة في دقائق عبر واتساب توكيد</span>
+          <span>تقديم الطلب مباشرة من الموقع</span>
           <span aria-hidden="true" className="text-slate-600">·</span>
           <span className="text-slate-400">بدون تعقيد وبدون تسجيل بيانات ورقية</span>
         </div>
@@ -38,7 +38,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenRequest, onOpenCalculator }) =
             </h1>
 
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed mb-6 max-w-2xl font-normal">
-              اختر سلفة ميسرة من 300 إلى 3000 ريال، أو مهلة سداد حتى نزول الراتب، أو تقسيط أحدث أجهزة الجوال والكمبيوتر والآيباد. يتم تجهيز طلبك بضغطة زر وإرساله مباشرة لواتساب توكيد لتنفيذ سريعة دون الحاجة لتسجيل أي بيانات خاصة أو هوية.
+              اختر سلفة ميسرة من 300 إلى 3000 ريال، أو مهلة سداد حتى نزول الراتب، أو تقسيط أحدث أجهزة الجوال والكمبيوتر والآيباد. أدخل اسمك ورقم جوالك وأكّد طلبك هنا لتحصل على رقم متابعة.
             </p>
 
             {/* Core Offerings Pill Cards / Feature Bar */}

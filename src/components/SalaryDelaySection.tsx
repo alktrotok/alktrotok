@@ -59,7 +59,7 @@ export const SalaryDelaySection: React.FC<SalaryDelaySectionProps> = ({ onReques
                   2
                 </div>
                 <h4 className="text-xs font-bold text-white mb-1">استلام سريع</h4>
-                <p className="text-[11px] text-slate-400">إرسال مباشر للطلب عبر واتساب توكيد</p>
+                <p className="text-[11px] text-slate-400">أكّد طلبك من الموقع واحتفظ برقمه</p>
               </div>
 
               <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
@@ -144,7 +144,7 @@ export const SalaryDelaySection: React.FC<SalaryDelaySectionProps> = ({ onReques
 
               <div className="mt-4 flex items-center gap-2 text-[11px] text-slate-400 justify-center">
                 <AlertCircle className="w-3.5 h-3.5 text-blue-400" />
-                <span>يتم تجهيز الرسالة مباشرة لتأكيد طلبك عبر واتساب توكيد</span>
+                <span>بعد التأكيد يظهر رقم طلبك للمتابعة</span>
               </div>
 
             </div>

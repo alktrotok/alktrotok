@@ -211,7 +211,7 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onApplyWit
 
                 <div className="flex items-center gap-2 text-[11px] text-slate-400 justify-center">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>تجهيز مباشر للرسالة عبر واتساب توكيد</span>
+                  <span>راجع بياناتك وأكّد الطلب من الموقع</span>
                 </div>
               </div>
 
