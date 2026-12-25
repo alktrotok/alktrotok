@@ -17,7 +17,7 @@ async function handleReceipt(req,db){
  if(!gate&&!['accepted','failed'].includes(action))return reply(400);
  const id=typeof provider==='string'?provider.slice(0,120):null;
  const result=await db.prepare("UPDATE order_receipts SET state=?,provider_id=?,updated_utc=CURRENT_TIMESTAMP WHERE token=? AND state=? AND (? != 'ready' OR ref IN (SELECT ref FROM orders WHERE status='جديد' AND phone <> '0500000000'))").bind(action,id,ticket,gate?'checking':'ready',action).run();
- return reply(200,{ready:action==='ready'&&result.meta.changes===1});
+ return reply(200,{ready:action==='ready'&&result.meta.changes>0});
 }
 async function recheck(db){
  const jobs=await db.prepare("SELECT r.ref FROM order_receipts r JOIN orders o ON o.ref=r.ref WHERE o.status='جديد' AND r.state IN ('pending','hold','checking') AND r.consent_utc>datetime('now','-12 hours') AND r.updated_utc<datetime('now','-45 minutes') ORDER BY r.updated_utc LIMIT 5").all();
@@ -95,15 +95,11 @@ export default {
    const ref='SLF-'+crypto.randomUUID().replaceAll('-','').slice(0,14).toUpperCase();
    const insert=env.DB.prepare('INSERT INTO orders(ref,request_id,sid,created_at,name,phone,service,amount,device) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(request_id) DO NOTHING').bind(ref,id,b.sid,time,name,phone,service,amount,device||null);
    const lookup=env.DB.prepare('SELECT ref FROM orders WHERE request_id=? AND sid=? AND phone=? AND amount=? AND service=? AND name=? AND device IS ?').bind(id,b.sid,phone,amount,service,name,device||null);
-   const result=await env.DB.batch([visit,insert,lookup]);
+   const ticket=newTicket();
+   const queue=env.DB.prepare("INSERT INTO order_receipts(ref,token) SELECT ref,? FROM orders WHERE ref=? AND request_id=? AND NOT EXISTS (SELECT 1 FROM order_receipts r JOIN orders o ON o.ref=r.ref WHERE o.phone=? AND r.consent_utc>datetime('now','-10 minutes')) ON CONFLICT(ref) DO NOTHING RETURNING ref").bind(ticket,ref,id,phone);
+   const result=await env.DB.batch([visit,insert,lookup,queue]);
    const saved=result[2].results[0]?.ref;
-   if(saved===ref&&result[1].meta.changes===1){
-    ctx.waitUntil((async()=>{
-     const ticket=newTicket();
-     const added=await env.DB.prepare("INSERT INTO order_receipts(ref,token) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM order_receipts r JOIN orders o ON o.ref=r.ref WHERE o.phone=? AND r.consent_utc>datetime('now','-10 minutes'))").bind(saved,ticket,phone).run();
-     if(added.meta.changes===1)await dispatchReceipt(ticket);
-    })());
-   }
+   if(saved===ref&&result[3].results?.[0]?.ref===ref)ctx.waitUntil(dispatchReceipt(ticket));
    return saved?reply(200,{ref:saved}):reply(409);
   }catch{return reply(503)}
  }
