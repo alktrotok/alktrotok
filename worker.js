@@ -1,3 +1,36 @@
+const agents=['ساره العبلان','زهرا'];
+const states=['جديد','جارٍ التواصل','بانتظار رد العميل','مكتمل','ملغي'];
+async function staffApi(req,db,b){
+ const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('');
+ const key='__Host-slfStaff';
+ const cookie=(req.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(key+'='))?.slice(key.length+1);
+ const hash=cookie?await digest(cookie):'';
+ const device=hash?await db.prepare("SELECT code,agent,approved FROM staff_devices WHERE token_hash=? AND expires_utc>CURRENT_TIMESTAMP AND (approved=1 OR requested_utc>datetime('now','-30 minutes'))").bind(hash).first():null;
+ if(b.action==='logout'){
+  if(hash)await db.prepare('DELETE FROM staff_devices WHERE token_hash=?').bind(hash).run();
+  return Response.json({ok:true},{headers:{'Set-Cookie':key+'=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0','Cache-Control':'no-store'}});
+ }
+ if(!device && b.action==='pair' && agents.includes(b.agent)){
+  const token=crypto.randomUUID()+crypto.randomUUID(),code=crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
+  const ins=await db.prepare("INSERT INTO staff_devices(code,token_hash,agent) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM staff_devices WHERE requested_utc>datetime('now','-30 minutes') AND approved=0)<20").bind(code,await digest(token),b.agent).run();
+  if(!ins.meta.changes)return reply(429);
+  return Response.json({code,agent:b.agent},{headers:{'Set-Cookie':key+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=1209600','Cache-Control':'no-store'}});
+ }
+ if(!device)return reply(401);
+ const {agent,code,approved}=device;
+ if(approved!==1)return reply(200,{agent,code});
+ if(b.action==='update'){
+  if(!states.includes(b.status)||typeof b.ref!=='string')return reply(400);
+  const q='UPDATE orders SET status=? WHERE ref=? AND ref IN (SELECT ref FROM staff_queue WHERE agent=?)';
+  const [changed]=await db.batch([db.prepare(q).bind(b.status,b.ref,agent),db.prepare('INSERT INTO staff_history(ref,agent,status) SELECT ref,agent,? FROM staff_queue WHERE ref=? AND agent=?').bind(b.status,b.ref,agent)]);
+  if(!changed.meta.changes)return reply(404);
+ }
+ const page=Number.isInteger(b.page)&&b.page>=0&&b.page<10000?b.page:0;
+ const rows=await db.prepare("SELECT o.ref,o.created_at,o.name,o.phone,o.service,o.amount,o.device,o.status FROM staff_queue q JOIN orders o ON o.ref=q.ref WHERE q.agent=? ORDER BY (o.status='جديد') DESC,q.seq DESC LIMIT 31 OFFSET ?").bind(agent,page*30).all();
+ const summary=await db.prepare("SELECT count(*) n,max(seq) latest FROM staff_queue q JOIN orders o ON o.ref=q.ref WHERE q.agent=? AND o.status='جديد'").bind(agent).first();
+ return reply(200,{agent,orders:rows.results.slice(0,30),more:rows.results.length>30,...summary});
+}
+const dashboard="<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>طلبات الكتروتوك</title><style>*{box-sizing:border-box}body{margin:0 auto;padding:22px 16px;max-width:840px;background:#071124;color:#eff6ff;font:16px/1.7 system-ui}header,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}strong,small{color:#5eebc3}h1{font-size:24px;margin:16px 0}article,section{padding:20px;margin:15px 0;background:#10213b;border:1px solid #29405d;border-radius:18px;overflow-wrap:anywhere}button,select,a{font:inherit;background:#204061;color:white;display:inline-block;padding:9px 14px;margin:4px;border:0;border-radius:10px;cursor:pointer;text-decoration:none}button.primary,a{background:#61e5c1;color:#031626;font-weight:700}button:disabled{opacity:.45}p{color:#bed0e4;margin:8px 0}code{font-size:22px;letter-spacing:2px}#note{color:#ffe19e}[hidden]{display:none!important}</style><header><strong>الكتروتوك · خدمة العملاء</strong><button id=\"out\" hidden>إلغاء ربط الجهاز</button></header><h1 id=\"title\">متابعة الطلبات</h1><p id=\"note\" role=\"status\"></p><section id=\"join\" hidden><h2>ربط جهاز العمل</h2><p>اختاري اسمك واطلبي اعتماد الجهاز من المدير. لا تشاركي الرمز مع أحد غيره.</p><select id=\"agent\" aria-label=\"الموظفة\"><option>ساره العبلان</option><option>زهرا</option></select><button class=\"primary\" id=\"pair\">طلب اعتماد الجهاز</button></section><section hidden id=\"waiting\"><p id=\"who\"></p><code id=\"code\"></code><p>أرسلي الرمز للمدير خلال ٣٠ دقيقة. تتحدث الصفحة تلقائيًا بعد الموافقة. مدة الربط ١٤ يومًا.</p></section><main id=\"list\" hidden><nav><button id=\"notify\">تفعيل تنبيهات المتصفح</button><button id=\"reload\">تحديث</button><a href=\"https://chat.tawked.com\" target=\"_blank\" rel=\"noopener noreferrer\">فتح توكيد شات</a></nav><p>تحديث كل ٣٠ ثانية ما دامت اللوحة مفتوحة. انسخي رقم العميل للتواصل من حساب المتجر. تغيير الحالة لا يرسل رسالة.</p><div id=\"cards\"></div><nav><button id=\"prev\">السابق</button><button id=\"next\">التالي</button></nav></main><script nonce=\"NONCEVALUE\">\nconst el=id=>document.getElementById(id);let page=0,latest=0,busy=false;\nfunction mode(m){for(const k of ['join','waiting','list'])el(k).hidden=m!==k;el('out').hidden=m==='join';if(m!=='list'){el('cards').replaceChildren();el('title').textContent='متابعة الطلبات';document.title='طلبات الكتروتوك'}}\nfunction add(root,tag,text){const n=document.createElement(tag);n.textContent=text;root.append(n);return n}\nasync function load(action='list',extra={}){if(busy)return;busy=true;try{\n const r=await fetch('/api/staff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,page,...extra}),signal:AbortSignal.timeout(15000)});\n if(r.status===401||action==='logout'&&r.ok){mode('join');el('note').textContent='';latest=page=0;return}\n if(!r.ok)throw Error();const d=await r.json();el('note').textContent='';\n if(d.code){mode('waiting');el('who').textContent='رمز اعتماد جهاز '+d.agent;el('code').textContent=d.code;return}\n mode('list');el('title').textContent=d.agent+' · طلبات جديدة: '+d.n;document.title='('+d.n+') طلبات الكتروتوك';\n if(d.latest>latest){latest=d.latest;el('note').textContent='لديك طلب جديد بانتظار المتابعة';try{if('Notification' in window&&Notification.permission==='granted')new Notification('الكتروتوك · طلب جديد',{body:'افتحي لوحة الطلبات للمتابعة'})}catch{}}\n el('prev').disabled=page===0;el('next').disabled=!d.more;let root=el('cards');root.replaceChildren();if(!d.orders.length)add(root,'section','لا توجد طلبات في هذه الصفحة');\n for(const o of d.orders){let card=add(root,'article','');add(card,'small',o.ref+' · '+o.created_at.slice(0,16).replace('T',' '));add(card,'h2',o.name+' · '+o.status);add(card,'p',(o.device||o.service)+' · '+o.amount+' ريال');let copy=add(card,'button',o.phone+' · نسخ');copy.onclick=async()=>{try{await navigator.clipboard.writeText(o.phone);copy.textContent='تم النسخ'}catch{copy.textContent=o.phone}};for(const state of ['جديد','جارٍ التواصل','بانتظار رد العميل','مكتمل','ملغي']){if(state===o.status)continue;let b=add(card,'button',state);b.onclick=()=>{if(confirm('تغيير حالة '+o.ref+' إلى '+state+'؟'))load('update',{ref:o.ref,status:state})}}}\n }catch{el('note').textContent='تعذّر التحديث، تحققي من الاتصال وأعيدي المحاولة.'}finally{busy=false}}\nel('pair').onclick=()=>load('pair',{agent:el('agent').value});el('out').onclick=()=>{if(confirm('إلغاء ربط هذا الجهاز؟'))load('logout')};el('reload').onclick=()=>load();el('prev').onclick=()=>{if(!busy){page--;load()}};el('next').onclick=()=>{if(!busy){page++;load()}};el('notify').onclick=async()=>{if('Notification' in window&&await Notification.requestPermission()==='granted')el('notify').textContent='التنبيهات مفعلة';else el('notify').textContent='التنبيهات داخل اللوحة فقط'};load();setInterval(()=>{if(el('join').hidden)load()},30000);window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});</script></html>";
 const prices={
   "آيفون 16 برو ماكس (iPhone 16 Pro Max 256GB)": 5299,
   "سامسونج جالكسي S25 الترا (Samsung S25 Ultra 512GB)": 4999,
@@ -13,11 +46,13 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),path=url.pathname;
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(req);
-  if(!['/api/event','/api/order'].includes(path))return reply(404);
+  if(path==='/api/team'&&req.method==='GET'){const nonce=crypto.randomUUID();return new Response(dashboard.replace('NONCEVALUE',nonce),{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'private,no-store','X-Robots-Tag':'noindex','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; script-src 'nonce-"+nonce+"'"}})}
+  if(!['/api/event','/api/order','/api/staff'].includes(path))return reply(404);
   if(req.method!=='POST')return reply(405);
   if(req.headers.get('origin')!==url.origin || !['alktrotok.com','www.alktrotok.com'].includes(url.hostname))return reply(403);
   if(req.headers.get('content-type')?.split(';')[0]!=='application/json'||Number(req.headers.get('content-length'))>4096)return reply(400);
   let b; try{const raw=await req.text();if(raw.length>2048)return reply(400);b=JSON.parse(raw)}catch{return reply(400)}
+  if(path==='/api/staff'){try{return await staffApi(req,env.DB,b)}catch{return reply(503)}}
   if(typeof b?.sid!=='string'||!uuid.test(b.sid)||b.website)return reply(400);
   const time=new Date(Date.now()+10800000).toISOString().slice(0,19)+'+03:00';
   const order=path==='/api/order', event=order?'start':b.event;
