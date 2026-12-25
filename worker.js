@@ -1,3 +1,28 @@
+const receiptHook="https://alktrotok.app.n8n.cloud/webhook/09f16055-2cfc-4102-b374-8182c7f596c1";
+const newTicket=()=>crypto.randomUUID()+crypto.randomUUID();
+async function dispatchReceipt(ticket){
+ await fetch(receiptHook,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket}),signal:AbortSignal.timeout(12000)});
+}
+async function handleReceipt(req,db){
+ if(req.method!=='POST'||req.headers.get('content-type')?.split(';')[0]!=='application/json'||Number(req.headers.get('content-length'))>1024)return reply(400);
+ const {ticket,action,provider}=await req.json();
+ if(typeof ticket!=='string'||!(/^[a-f0-9-]{72}$/).test(ticket))return reply(403);
+ if(action==='claim'){
+  const r=await db.prepare("UPDATE order_receipts SET state='checking',updated_utc=CURRENT_TIMESTAMP WHERE token=? AND state='pending' AND consent_utc>datetime('now','-12 hours') AND ref IN (SELECT ref FROM orders WHERE status='جديد') RETURNING ref").bind(ticket).first();
+  if(!r)return reply(200,{ok:false});
+  const order=await db.prepare('SELECT phone,ref FROM orders WHERE ref=?').bind(r.ref).first();
+  return reply(200,order);
+ }
+ const gate=['ready','hold'].includes(action);
+ if(!gate&&!['accepted','failed'].includes(action))return reply(400);
+ const id=typeof provider==='string'?provider.slice(0,120):null;
+ const result=await db.prepare("UPDATE order_receipts SET state=?,provider_id=?,updated_utc=CURRENT_TIMESTAMP WHERE token=? AND state=? AND (? != 'ready' OR ref IN (SELECT ref FROM orders WHERE status='جديد' AND phone <> '0500000000'))").bind(action,id,ticket,gate?'checking':'ready',action).run();
+ return reply(200,{ready:action==='ready'&&result.meta.changes===1});
+}
+async function recheck(db){
+ const jobs=await db.prepare("SELECT r.ref FROM order_receipts r JOIN orders o ON o.ref=r.ref WHERE o.status='جديد' AND r.state IN ('pending','hold','checking') AND r.consent_utc>datetime('now','-12 hours') AND r.updated_utc<datetime('now','-45 minutes') ORDER BY r.updated_utc LIMIT 5").all();
+ for(const row of jobs.results){const ticket=newTicket();const lock=await db.prepare("UPDATE order_receipts SET token=?,state='pending',updated_utc=CURRENT_TIMESTAMP WHERE ref=? AND state IN ('pending','hold','checking') AND updated_utc<datetime('now','-45 minutes')").bind(ticket,row.ref).run();if(lock.meta.changes)await dispatchReceipt(ticket).catch(()=>{});}
+}
 const agents=['ساره العبلان','زهرا'];
 const states=['جديد','جارٍ التواصل','بانتظار رد العميل','مكتمل','ملغي'];
 async function staffApi(req,db,b){
@@ -43,10 +68,12 @@ const prices={
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const reply=(status,data={ok:false})=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 export default {
- async fetch(req,env){
+ async scheduled(event,env,ctx){ctx.waitUntil(recheck(env.DB))},
+ async fetch(req,env,ctx){
   const url=new URL(req.url),path=url.pathname;
   if(!path.startsWith('/api/'))return env.ASSETS.fetch(req);
   if(path==='/api/team'&&req.method==='GET'){const nonce=crypto.randomUUID();return new Response(dashboard.replace('NONCEVALUE',nonce),{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'private,no-store','X-Robots-Tag':'noindex','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; script-src 'nonce-"+nonce+"'"}})}
+  if(path==='/api/receipt'){try{return await handleReceipt(req,env.DB)}catch{return reply(400)}}
   if(!['/api/event','/api/order','/api/staff'].includes(path))return reply(404);
   if(req.method!=='POST')return reply(405);
   if(req.headers.get('origin')!==url.origin || !['alktrotok.com','www.alktrotok.com'].includes(url.hostname))return reply(403);
@@ -70,6 +97,13 @@ export default {
    const lookup=env.DB.prepare('SELECT ref FROM orders WHERE request_id=? AND sid=? AND phone=? AND amount=? AND service=? AND name=? AND device IS ?').bind(id,b.sid,phone,amount,service,name,device||null);
    const result=await env.DB.batch([visit,insert,lookup]);
    const saved=result[2].results[0]?.ref;
+   if(saved===ref&&result[1].meta.changes===1){
+    ctx.waitUntil((async()=>{
+     const ticket=newTicket();
+     const added=await env.DB.prepare("INSERT INTO order_receipts(ref,token) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM order_receipts r JOIN orders o ON o.ref=r.ref WHERE o.phone=? AND r.consent_utc>datetime('now','-10 minutes'))").bind(saved,ticket,phone).run();
+     if(added.meta.changes===1)await dispatchReceipt(ticket);
+    })());
+   }
    return saved?reply(200,{ref:saved}):reply(409);
   }catch{return reply(503)}
  }

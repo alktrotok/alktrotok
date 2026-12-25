@@ -16,5 +16,10 @@
       "database_name": "alktrotok-orders",
       "database_id": "de4c99a8-9244-44a3-9923-a628ed5bf71e"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "17 * * * *"
+    ]
+  }
 }
